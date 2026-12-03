@@ -78,7 +78,7 @@ static void PrintHelp() {
     printf("  --pid <name|pid>          Per-process mode: audit drivers for handles held by PID or name.exe\n");
     printf("  --pid-exact               With --pid name.exe: error if multiple matches (for scripts)\n");
     printf("  --blocklist <path>        Use blocklist JSON at <path>\n");
-    printf("  --update-blocklist        Experimental: fetch blocklist from network and exit (not functional in 0.4.0, see docs/UPDATE.md)\n");
+    printf("  --update-blocklist        Download the loldrivers.io driver list, convert and install it, then exit\n");
     printf("  --strict                  Promote Warn to exit 2 (for CI strict mode)\n");
     printf("  --legacy-exit-codes       Accepted for 1.1.1-era scripts; same mapping as the default\n");
     printf("  --help                    Show this help\n");
@@ -88,7 +88,7 @@ static void PrintHelp() {
     printf("\n--update-blocklist: exit 0 updated, exit 1 on any failure (existing blocklist kept)\n");
     printf("\nNotes:\n");
     printf("  - User-mode only; kernel tampering can hide drivers.\n");
-    printf("  - Bundled blocklist is a SAMPLE with placeholder hashes — supply a real one with --blocklist <path>.\n");
+    printf("  - Bundled blocklist is a SAMPLE with placeholder hashes — run --update-blocklist (or pass --blocklist <path>).\n");
     printf("  - 'suspicious' is not 'malicious' — check confidence and provenance.\n");
     printf("  - Valid signature does not imply safe (BYOVD).\n");
     printf("  - PE checks are on-disk only; 'consistent with' != 'is' manual-mapped.\n");
@@ -385,7 +385,7 @@ int main(int argc, char* argv[]) {
         bl = Blocklist();
     } else {
         if (bl.isSample()) {
-            fprintf(stderr, "Note: bundled blocklist is a SAMPLE with placeholder hashes (version %s, snapshot %s) — hash_blocklist 'clean' is not meaningful until you supply a real blocklist (--blocklist <path>, see docs/UPDATE.md).\n", bl.version().c_str(), bl.snapshotDate().c_str());
+            fprintf(stderr, "Note: bundled blocklist is a SAMPLE with placeholder hashes (version %s, snapshot %s) — hash_blocklist 'clean' is not meaningful until you run drvscan --update-blocklist (or pass --blocklist <path>).\n", bl.version().c_str(), bl.snapshotDate().c_str());
         }
         if (bl.empty()) {
             fprintf(stderr, "Warning: blocklist empty (version=%s) — run --update-blocklist to populate.\n", bl.version().c_str());

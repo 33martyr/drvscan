@@ -54,7 +54,13 @@ NtQueryDirectoryObject ─► orphaned \Driver\ objects ────────
 - **Evidence model:** every `Evidence` has a stable `check` ID, a `verdict` (`clean / warn / suspicious / unmapped`), a `confidence` (`low / medium / high`), a `provenance` saying where the data came from, a `recommendation`, and structured `fields`.
 - **Risk engine:** a small rule set in [`src/risk.cpp`](src/risk.cpp). A blocklist hash hit is always *Suspicious/High*, whatever the signature says. A certificate-only hit is capped at *Medium*. A path-only hit is downgraded to *Low* unless another signal backs it up.
 - **Honest reporting:** findings say *"consistent with"*, never *"is"*. Every run ends with a section on what the scan did **not** cover.
-- **Blocklist data:** the blocklist is a versioned, attributed JSON file (`schema_version`, `snapshot_date`, per-entry `source`). The bundled one contains **placeholder hashes**; supply real data with `--blocklist <path>`. An online updater (`--update-blocklist`: HTTPS via WinHTTP, temp file + atomic `MoveFileExW`, old list kept on any failure) exists but cannot install a real feed yet. [`docs/UPDATE.md`](docs/UPDATE.md) explains why and lists the planned fix.
+- **Blocklist data:** the blocklist is a versioned, attributed JSON file (`schema_version`, `snapshot_date`, per-entry `source`). The bundled one contains **placeholder hashes**. `--update-blocklist` replaces it with the live [loldrivers.io](https://www.loldrivers.io) list. The pipeline:
+  - downloads over HTTPS (WinHTTP), with a GitHub mirror as fallback;
+  - converts the feed into drvscan's schema, keeping about 2,200 unique driver hashes;
+  - checks the result with the scanner's own loader, including a minimum-size guard;
+  - installs it atomically (temp file + `MoveFileExW`), keeping the old list on any failure.
+
+  See [`docs/UPDATE.md`](docs/UPDATE.md).
 
 ## Example output
 
@@ -62,7 +68,7 @@ Default scan (non-elevated, real run on Windows 10, trimmed):
 
 ```text
 PS> .\drvscan.exe --redact-paths
-Note: bundled blocklist is a SAMPLE with placeholder hashes (version 2026.10.20, snapshot 2026-10-20) — hash_blocklist 'clean' is not meaningful until you supply a real blocklist (--blocklist <path>, see docs/UPDATE.md).
+Note: bundled blocklist is a SAMPLE with placeholder hashes (version 2026.10.20, snapshot 2026-10-20) — hash_blocklist 'clean' is not meaningful until you run drvscan --update-blocklist (or pass --blocklist <path>).
 Section 1 — Context
 HVCI: OFF | DSE: ON | test-signing: OFF | kd: OFF
 -> Manual mapping of unsigned kernel code is POSSIBLE on this box
@@ -83,6 +89,14 @@ Base               Size      Verdict  Conf    Source  File          Evidence
 
 Section 4 — What this scan did NOT cover
 ...
+```
+
+What a BYOVD hit looks like. For this demonstration, the SHA-256 of the loaded, validly signed `ACPI.sys` was added to a copy of the real list. The signature stays valid, but the hash match makes the driver **suspicious/high** and the exit code `2`:
+
+```text
+0xfffff8051ca90000 835584   suspicious  high     memory    ACPI.sys   hash_blocklist:suspicious(SHA-256 matches blocklist entry for ACPI.sys (vulnerable, source=e2e-test, hash=44d64070f86261e3…) ...
+  -> Driver matches known-vulnerable/malicious blocklist — valid signature does not imply safe (BYOVD)
+     next: Remove or update the driver; check vendor advisory; block hash via WDAC/AV
 ```
 
 Per-process mode:
@@ -126,7 +140,8 @@ The build copies `data/` (blocklist, pinned Microsoft roots, device map) next to
 .\build\Release\drvscan.exe --verbose           # show every check
 .\build\Release\drvscan.exe --json --redact-paths > report.json
 .\build\Release\drvscan.exe --pid chrome        # drivers behind a process's device handles
-.\build\Release\drvscan.exe --blocklist .\my-blocklist.json   # use your own blocklist data
+.\build\Release\drvscan.exe --update-blocklist  # install the current loldrivers.io list (run once first)
+.\build\Release\drvscan.exe --blocklist .\my-blocklist.json   # or use your own blocklist file
 ```
 
 Run as Administrator for full coverage: the `\Driver\` object directory and some processes need elevation.
@@ -143,7 +158,7 @@ These exit codes let drvscan act as a gate in scripts or CI, for example in gold
 
 ## Testing
 
-86 doctest cases (200 assertions) cover the pure logic without needing a live kernel:
+89 doctest cases (226 assertions) cover the pure logic without needing a live kernel:
 
 - SHA-256 test vectors
 - synthetic PE images for each structural check C1–C7
@@ -151,6 +166,7 @@ These exit codes let drvscan act as a gate in scripts or CI, for example in gold
 - Microsoft-root classification by thumbprint, plus a staleness check
 - `ImageSize` page tolerance
 - risk-engine rules
+- loldrivers.io feed conversion (normalisation, dedupe, field mapping, rejection of bad feeds)
 - JSON output
 - path normalisation
 - device-map resolution
@@ -169,7 +185,7 @@ drvscan is a **user-mode triage tool**, not an EDR or a memory-forensics tool:
 
 - A kernel rootkit that tampers with enumeration (DKOM, hooks) can hide from it.
 - Signature and PE checks run on the **on-disk** file, not the in-memory image.
-- The **bundled blocklist holds placeholder hashes**, and the online updater is not functional yet. Hash detection needs a real blocklist passed with `--blocklist`.
+- The **bundled blocklist holds placeholder hashes**: run `--update-blocklist` once before relying on hash detection. The list is a loldrivers.io snapshot, and its download is trusted via TLS (the feed is unsigned).
 - Revocation is not checked online (`WTD_REVOKE_NONE`), so the scan works offline.
 - Several secondary surfaces (Amcache, prefetch, CI event log, ETW) are stubbed and reported as `pending`.
 

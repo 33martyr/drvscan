@@ -23,4 +23,4 @@ Not C5/C6/C7 per se, but: (a) `Program Files` → `Warn` unconditionally (every 
 
 ## Confidence now
 
-Evidence-based, not marketing: each `Evidence` has `verdict` + `confidence` (High/Medium/Low) + `provenance` + structured `fields`. Confidence depends on corroboration in `risk::Assess`: a path-only hit is `Low`, a cert-only hit `Medium`, and a hash hit or bad signature `High`. `blocklist_is_sample:true` means the bundled hashes are placeholders, so `clean` on the hash check is not evidence of absence (see `docs/UPDATE.md`).
+Evidence-based, not marketing: each `Evidence` has `verdict` + `confidence` (High/Medium/Low) + `provenance` + structured `fields`. Confidence depends on corroboration in `risk::Assess`: a path-only hit is `Low`, a cert-only hit `Medium`, and a hash hit or bad signature `High`. `blocklist_is_sample:true` means the bundled placeholder hashes are still in use, so `clean` on the hash check is not evidence of absence until `drvscan --update-blocklist` has been run (see `docs/UPDATE.md`).

@@ -2,7 +2,7 @@
 
 ## What is tested
 
-`drvscan_tests` has **86 test cases / 200 assertions** (doctest), all passing on 0.4.0. Release builds use `/W4 /permissive-` with warnings as errors.
+`drvscan_tests` has **89 test cases / 226 assertions** (doctest), all passing. Release builds use `/W4 /permissive-` with warnings as errors.
 
 - SHA-256 known vectors and file round-trip.
 - PE `SizeOfImage` for x86/x64, plus malformed headers.
@@ -26,7 +26,14 @@
 ## What is not tested
 
 - Real vulnerable driver binaries: fixtures are synthetic byte arrays, and the bundled blocklist contains placeholder hashes.
-- Live `--update-blocklist`: not functional in 0.4.0, see [`UPDATE.md`](UPDATE.md).
+- Live `--update-blocklist` in CI: the network path is verified manually (below). The conversion itself is unit-tested.
+
+## Manual end-to-end check of the updater (2026-12-03)
+
+- `--update-blocklist` against the live feed installed **2221 unique driver hashes** (1902 vulnerable, 319 malicious).
+- An independent Python conversion of the same feed produced the identical set of 2221 hashes.
+- A scan of the reference machine with that list: 164 drivers, 0 hash hits.
+- After adding the SHA-256 of the loaded, validly signed `ACPI.sys` to a copy of the list, that driver was reported `suspicious/high` via `hash_blocklist`, and the scan exited `2`.
 - DKOM or `NtQuerySystemInformation` hiding, which would need a kernel test harness.
 - Performance at 500+ drivers.
 

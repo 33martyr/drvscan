@@ -40,7 +40,6 @@ add_custom_command(TARGET drvscan POST_BUILD
 # Install (20)
 install(TARGETS drvscan RUNTIME DESTINATION .)
 install(FILES data/blocklist.json data/microsoft_roots.json data/device_map.json DESTINATION data)
-install(FILES data/blocklist.sha256 DESTINATION data OPTIONAL)
 
 # Tests
 enable_testing()
@@ -56,6 +55,7 @@ set(TEST_SOURCES
   tests/test_handles.cpp
   tests/test_devmap.cpp
   tests/test_integration.cpp
+  tests/test_update.cpp
 )
 add_library(drvscan_lib STATIC
   src/hash.cpp
@@ -92,6 +92,8 @@ add_executable(drvscan_tests ${TEST_SOURCES})
 target_include_directories(drvscan_tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/vendor)
 target_link_libraries(drvscan_tests PRIVATE drvscan_lib doctest_main)
 target_compile_options(drvscan_tests PRIVATE /Wv:18)
+# Lets tests find data/ in the source tree regardless of where the repo is cloned.
+target_compile_definitions(drvscan_tests PRIVATE DRVSCAN_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME drvscan_tests COMMAND drvscan_tests)
 
 install(TARGETS drvscan_tests RUNTIME DESTINATION . OPTIONAL)

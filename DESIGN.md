@@ -7,7 +7,7 @@
 > - exit code `3` for scan failures (`4` for `--pid` with no device handles)
 > - a catalog-signature fallback in `verify`
 >
-> `--update-blocklist` is not functional yet (see `docs/UPDATE.md`). For current behaviour, see `README.md`, `LIMITATIONS.md` and `CHANGELOG.md`.
+> `--update-blocklist` now converts the loldrivers.io feed into the blocklist schema (see `docs/UPDATE.md`). For current behaviour, see `README.md`, `LIMITATIONS.md` and `CHANGELOG.md`.
 
 ## 0. Thesis
 

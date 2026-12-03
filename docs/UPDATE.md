@@ -1,34 +1,34 @@
 # Blocklist updates
 
-## Status in 0.4.0: not functional
+`drvscan --update-blocklist` replaces the bundled sample (placeholder hashes) with the current [loldrivers.io](https://www.loldrivers.io) driver list.
 
-`drvscan --update-blocklist` exists and **fails safely**. It never overwrites the current blocklist with something it could not verify. In this release, however, it cannot install a real blocklist, for three reasons found while testing on 2026-12-03:
-
-1. **Feed format is not converted.** The updater downloads `https://www.loldrivers.io/api/drivers.json` (fallback: a GitHub raw mirror) and, if accepted, writes the body to `blocklist.json` **as-is**. The loldrivers.io feed has its own schema (hashes nested per sample, with upper-case keys such as `SHA256`), not drvscan's `{schema_version, drivers[{sha256, filename, category, source}]}` schema. A raw feed would therefore not load as a drvscan blocklist.
-2. **The shape check is case-sensitive.** The pre-install check looks for the literal text `sha256` in the body. A real run against the live feed was rejected with `response did not look like a driver blocklist (no sha256 field)`.
-3. **The pin cannot match a download.** `data/blocklist.sha256` holds the SHA-256 of the **bundled** `data/blocklist.json`. The updater compares the downloaded body against that pin, so any feed that differs from the bundled file is rejected as a mismatch.
-
-There is also a dependency on the current directory. The build copies `data/` next to the executable but not `blocklist.sha256`, and the pin is looked up next to the blocklist, then next to the executable, then in `.\data\`. When run from a directory where no pin is found, the pin check is skipped with a warning (TLS-only mode).
-
-## What it does correctly
-
-- HTTPS only (`WinHTTP` with `WINHTTP_FLAG_SECURE`), with 5 s connect/send and 15 s receive timeouts.
-- Writes to `blocklist.json.tmp` first, then installs with an atomic `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
-- On every failure path (network, shape, pin, file I/O) it exits `1` and leaves the existing blocklist untouched.
-
-## Planned fix
-
-1. Parse the loldrivers.io JSON and convert each `KnownVulnerableSamples[].SHA256` into a drvscan `drivers[]` entry, keeping `filename`, `category` and `source: "loldrivers.io"`.
-2. Validate the **converted** document by loading it through `Blocklist::LoadFromJson` before installing.
-3. Replace the "pin equals the bundled file" scheme with one that can verify a new snapshot. Options are a signed manifest, or a pin published per snapshot by the project rather than per binary.
-4. Copy `blocklist.sha256` next to the executable at build time, the same way the other `data/` files are copied.
-
-## Using real data today
-
-Point the scanner at a file in drvscan's schema that contains real **file** SHA-256 hashes:
-
-```powershell
-drvscan --blocklist C:\path\to\my-blocklist.json
+```text
+PS> .\drvscan.exe --update-blocklist
+Blocklist updated from www.loldrivers.io: 2221 driver hashes (1902 vulnerable, 319 malicious), snapshot 2026-12-03, 0 cert entries kept
+Written to C:\...\data\blocklist.json
 ```
 
-`tools/import-ms-blocklist.py` merges 64-hex `Hash` attributes from Microsoft's recommended driver block rules XML into `data/blocklist.json`. Note that WDAC hash rules are typically **Authenticode** hashes, not flat-file SHA-256, so imported entries may not match what `hash_blocklist` computes. Verify before relying on them.
+The list is written next to the executable (`data\blocklist.json`), or to the path given with `--blocklist <path>`.
+
+## How it works
+
+1. **Download.** It fetches `https://www.loldrivers.io/api/drivers.json` over HTTPS (WinHTTP, `WINHTTP_FLAG_SECURE`, 5 s connect/send and 15 s receive timeouts). If that fails, it falls back to the same file in the project's GitHub repository (`magicsword-io/LOLDrivers`). A failed or partial read is an error; a truncated body is never used.
+2. **Parse and convert** (`ConvertLolDriversFeed`, a pure function covered by `tests/test_update.cpp`). Each `KnownVulnerableSamples[].SHA256` becomes one drvscan entry:
+   - `sha256`: trimmed and lower-cased; anything that is not 64 hex characters is skipped, and duplicates are dropped.
+   - `filename`: the sample's `Filename` if present, otherwise the entry's first `Tags` value.
+   - `category`: `malicious` if the feed category contains "malicious", otherwise `vulnerable`.
+   - `source`: `loldrivers.io`.
+3. **Sanity checks.** At least 100 usable hashes are required, which guards against truncated or unexpected responses. The converted document is then loaded through the scanner's own `Blocklist::LoadFromJson`, and the entry count must match.
+4. **Install atomically.** It writes `blocklist.json.tmp`, then `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+5. **Certificates.** The feed carries no certificate entries. Certificate entries from the existing list are kept only if that list is not the bundled sample.
+
+On any failure (network, invalid JSON, too few hashes, validation, file I/O) the command exits `1` and the existing blocklist is left untouched. Success exits `0`.
+
+## Trust model
+
+Integrity of the download rests on **TLS** to loldrivers.io or GitHub, plus the structural checks above. There is no signature over the feed, because loldrivers.io does not publish one. An earlier design compared the download with a SHA-256 "pin" shipped with the binary. That could never match a newer feed, so it was removed. If you need a reproducible snapshot, keep the generated `blocklist.json` under version control and pass it with `--blocklist`.
+
+## Notes
+
+- loldrivers.io publishes **file** SHA-256 hashes, the same thing `hash_blocklist` computes, so entries match directly.
+- `tools/import-ms-blocklist.py` merges 64-hex `Hash` attributes from Microsoft's recommended driver block rules XML. WDAC hash rules are typically **Authenticode** hashes, not flat-file SHA-256, so those entries may not match what `hash_blocklist` computes. Verify them before relying on them.
