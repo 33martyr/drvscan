@@ -1,5 +1,14 @@
 # drvscan — Design Doc (rev 2 — evidence-backed)
 
+> **This is the original design, written before implementation.** The core (evidence collectors → risk engine → table/JSON) shipped as described. Things that changed or were added since:
+> - PE structural checks C1–C7, replacing the single `SizeOfImage` parser described below
+> - the `--pid` per-process mode
+> - the object-manager scan and HVCI/DSE context header
+> - exit code `3` for scan failures (`4` for `--pid` with no device handles)
+> - a catalog-signature fallback in `verify`
+>
+> `--update-blocklist` is not functional yet (see `docs/UPDATE.md`). For current behaviour, see `README.md`, `LIMITATIONS.md` and `CHANGELOG.md`.
+
 ## 0. Thesis
 
 A valid signature does **not** mean safe. A legitimately signed driver can be vulnerable or abused (BYOVD). `drvscan` becomes useful only when it correlates multiple *independent* signals and for every flag explains: what fired, why it matters, how confident we are, and what to do next — with provenance.
@@ -8,7 +17,7 @@ A driver with a valid Authenticode chain but a SHA-256 that matches the lolDrive
 
 ## 1. Scope push-back
 
-### Five checks in 4 weeks of evenings?
+### Scope: five checks, or a smaller MVP?
 
 All five are user-mode and <200 LOC each if scoped tightly. If forced to three for an MVP that still catches BYOVD, ship:
 
@@ -16,7 +25,7 @@ All five are user-mode and <200 LOC each if scoped tightly. If forced to three f
 2. **SHA-256 vs bundled lolDrivers snapshot** (versioned, attributed).
 3. **Path regularity** as contextual indicator.
 
-Defer in order: (4) cert-thumbprint reputation, (5) ImageSize comparison. Both are valuable but are refinements; the first three already make the tool hireable.
+Defer in order: (4) cert-thumbprint reputation, (5) ImageSize comparison. Both are valuable but are refinements; the first three already cover the core BYOVD use case.
 
 **Decision: build all five.** They share the same I/O (read the on-disk file once) and ship incrementally so you can stop after (c).
 

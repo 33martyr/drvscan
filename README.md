@@ -23,7 +23,7 @@ For each loaded driver, drvscan collects independent **evidence**:
 | Check | Technique | What it catches |
 |---|---|---|
 | `hash_blocklist` | SHA-256 (CNG `bcrypt`) of the on-disk image vs a versioned blocklist (sources: loldrivers.io, Microsoft driver block rules) | Known-vulnerable / known-malicious drivers (BYOVD). **A valid signature never cancels a hash hit.** |
-| `authenticode` | `WinVerifyTrust` on the embedded signature, falling back to catalog signing (`CryptCATAdmin*`) | Unsigned, modified-after-signing, revoked, expired or untrusted-root signatures |
+| `authenticode` | `WinVerifyTrust` on the embedded signature, falling back to catalog signing (`CryptCATAdmin*`) | Unsigned, modified-after-signing, expired or untrusted-root signatures (revocation is not checked online) |
 | `cert_blocklist` | SHA-1 thumbprints of the whole signing chain vs known-abused certificates; Microsoft roots pinned by thumbprint, not by subject string | Drivers signed with leaked or abused certificates (reported as a *signal*, not proof) |
 | `path` | Normalised NT path (`\SystemRoot\`, `\??\`) checked against a location policy, aware of whether the file is signed | Drivers loaded from `AppData`, `Temp`, `Downloads`, UNC shares |
 | `image_size` | On-disk PE `SizeOfImage` vs kernel-reported `ImageSize`, with one-page (`0x1000`) tolerance | Truncation or divergence between the file on disk and what the kernel loaded |
@@ -54,7 +54,7 @@ NtQueryDirectoryObject ─► orphaned \Driver\ objects ────────
 - **Evidence model:** every `Evidence` has a stable `check` ID, a `verdict` (`clean / warn / suspicious / unmapped`), a `confidence` (`low / medium / high`), a `provenance` saying where the data came from, a `recommendation`, and structured `fields`.
 - **Risk engine:** a small rule set in [`src/risk.cpp`](src/risk.cpp). A blocklist hash hit is always *Suspicious/High*, whatever the signature says. A certificate-only hit is capped at *Medium*. A path-only hit is downgraded to *Low* unless another signal backs it up.
 - **Honest reporting:** findings say *"consistent with"*, never *"is"*. Every run ends with a section on what the scan did **not** cover.
-- **Blocklist updates:** `--update-blocklist` downloads over HTTPS (WinHTTP), validates the schema, checks the download against a release-pinned SHA-256 (`data/blocklist.sha256`) and installs it atomically with `MoveFileExW`. If any step fails, the old list is kept.
+- **Blocklist data:** the blocklist is a versioned, attributed JSON file (`schema_version`, `snapshot_date`, per-entry `source`). The bundled one contains **placeholder hashes**; supply real data with `--blocklist <path>`. An online updater (`--update-blocklist`: HTTPS via WinHTTP, temp file + atomic `MoveFileExW`, old list kept on any failure) exists but cannot install a real feed yet. [`docs/UPDATE.md`](docs/UPDATE.md) explains why and lists the planned fix.
 
 ## Example output
 
@@ -62,7 +62,7 @@ Default scan (non-elevated, real run on Windows 10, trimmed):
 
 ```text
 PS> .\drvscan.exe --redact-paths
-Note: bundled blocklist is a SAMPLE (version 2026.10.20, snapshot 2026-10-20) — run drvscan --update-blocklist before relying on detection.
+Note: bundled blocklist is a SAMPLE with placeholder hashes (version 2026.10.20, snapshot 2026-10-20) — hash_blocklist 'clean' is not meaningful until you supply a real blocklist (--blocklist <path>, see docs/UPDATE.md).
 Section 1 — Context
 HVCI: OFF | DSE: ON | test-signing: OFF | kd: OFF
 -> Manual mapping of unsigned kernel code is POSSIBLE on this box
@@ -126,7 +126,7 @@ The build copies `data/` (blocklist, pinned Microsoft roots, device map) next to
 .\build\Release\drvscan.exe --verbose           # show every check
 .\build\Release\drvscan.exe --json --redact-paths > report.json
 .\build\Release\drvscan.exe --pid chrome        # drivers behind a process's device handles
-.\build\Release\drvscan.exe --update-blocklist  # fetch the full blocklist snapshot
+.\build\Release\drvscan.exe --blocklist .\my-blocklist.json   # use your own blocklist data
 ```
 
 Run as Administrator for full coverage: the `\Driver\` object directory and some processes need elevation.
@@ -137,6 +137,7 @@ Run as Administrator for full coverage: the `\Driver\` object directory and some
 | `1` | at least one *warn* |
 | `2` | at least one *suspicious* (`--strict` also maps *warn* to `2`) |
 | `3` | scan failed / bad arguments |
+| `4` | `--pid` only: the process has no device handles |
 
 These exit codes let drvscan act as a gate in scripts or CI, for example in golden-image validation.
 
@@ -158,7 +159,7 @@ These exit codes let drvscan act as a gate in scripts or CI, for example in gold
 ## Security relevance
 
 - **Incident response / triage:** a quick first look at a possibly compromised host, with prioritised drivers and a concrete next step for each.
-- **BYOVD defence:** finds known-vulnerable drivers even when they are validly signed, the exact case that signature-only checks miss.
+- **BYOVD defence:** given a real blocklist, it flags known-vulnerable drivers even when they are validly signed, the exact case that signature-only checks miss.
 - **Hardening audits:** reports HVCI/DSE/test-signing state and flags unsigned or out-of-place drivers. This helps confirm a baseline before rollout.
 - **Automation:** stable check IDs, JSON output and exit codes let it plug into CI pipelines, fleet scripts or a SIEM.
 
@@ -168,7 +169,8 @@ drvscan is a **user-mode triage tool**, not an EDR or a memory-forensics tool:
 
 - A kernel rootkit that tampers with enumeration (DKOM, hooks) can hide from it.
 - Signature and PE checks run on the **on-disk** file, not the in-memory image.
-- The **bundled blocklist is a sample**: run `--update-blocklist` before relying on hash detection.
+- The **bundled blocklist holds placeholder hashes**, and the online updater is not functional yet. Hash detection needs a real blocklist passed with `--blocklist`.
+- Revocation is not checked online (`WTD_REVOKE_NONE`), so the scan works offline.
 - Several secondary surfaces (Amcache, prefetch, CI event log, ETW) are stubbed and reported as `pending`.
 
 See [`LIMITATIONS.md`](LIMITATIONS.md) for the full list.

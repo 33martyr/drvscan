@@ -11,7 +11,7 @@
 namespace drvscan {
 
 static bool HttpGet(const std::wstring& host, const std::wstring& path, std::string& out, std::string& err) {
-    HINTERNET hSession = WinHttpOpen(L"drvscan/0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET hSession = WinHttpOpen(L"drvscan/0.4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) { err = "WinHttpOpen failed"; return false; }
     HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) { err = "WinHttpConnect failed"; WinHttpCloseHandle(hSession); return false; }
@@ -151,7 +151,7 @@ int RunUpdateBlocklist(const std::wstring& destPath) {
         return 1;
     }
     fprintf(stdout, "Blocklist updated: %zu bytes written to %ls\n", body.size(), destPath.c_str());
-    fprintf(stdout, "Note: blocklist is a versioned snapshot. Run --verify-blocklist to check pin and schema.\n");
+    fprintf(stdout, "Note: blocklist is a versioned snapshot; run drvscan normally to confirm it loads.\n");
     return 0;
 }
 

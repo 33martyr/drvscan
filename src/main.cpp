@@ -75,28 +75,24 @@ static void PrintHelp() {
     printf("  --json                    Emit JSON report to stdout\n");
     printf("  --verbose                 Show all evidence in table (default hides Clean)\n");
     printf("  --redact-paths            Redact C:\\Users\\<name>\\ to C:\\Users\\<user>\\ in output\n");
-    printf("  --pid <name|pid>            Per-process mode: audit drivers for handles held by PID or name.exe\n");
+    printf("  --pid <name|pid>          Per-process mode: audit drivers for handles held by PID or name.exe\n");
     printf("  --pid-exact               With --pid name.exe: error if multiple matches (for scripts)\n");
     printf("  --blocklist <path>        Use blocklist JSON at <path>\n");
-    printf("  --update-blocklist        Refresh bundled blocklist from network and exit\n");
+    printf("  --update-blocklist        Experimental: fetch blocklist from network and exit (not functional in 0.4.0, see docs/UPDATE.md)\n");
     printf("  --strict                  Promote Warn to exit 2 (for CI strict mode)\n");
-    printf("  --legacy-exit-codes       Warn->1, Suspicious->2 (compat for v1.1.1 CI)\n");
+    printf("  --legacy-exit-codes       Accepted for 1.1.1-era scripts; same mapping as the default\n");
     printf("  --help                    Show this help\n");
     printf("  --version                 Show version (tool 0.4.0, schema 0.2.0, snapshot 2026.10.20)\n");
-    printf("\nExit codes (default): 0 clean, 1 warn, 2 suspicious, 3 scan failed\n");
-    printf("  --strict: 0 clean, 2 warn|suspect, 3 failed\n");
-    printf("  --legacy-exit-codes: 0 clean, 1 warn, 2 suspicious, 3 failed (v1.1.1 compat)\n");
-    printf("\nBlocklist update failure modes:\n");
-    printf("  exit 0 updated, exit 1 network/shape failure (old kept, no clobber),\n");
-    printf("  exit 1 pin mismatch (old kept), see data/blocklist.sha256 and docs/UPDATE.md\n");
+    printf("\nExit codes (default): 0 clean, 1 warn, 2 suspicious, 3 scan failed; --pid: 4 no device handles\n");
+    printf("  --strict: 0 clean, 2 warn|suspicious, 3/4 failed\n");
+    printf("\n--update-blocklist: exit 0 updated, exit 1 on any failure (existing blocklist kept)\n");
     printf("\nNotes:\n");
     printf("  - User-mode only; kernel tampering can hide drivers.\n");
-    printf("  - Bundled blocklist is a SAMPLE — run --update-blocklist before relying on detection.\n");
+    printf("  - Bundled blocklist is a SAMPLE with placeholder hashes — supply a real one with --blocklist <path>.\n");
     printf("  - 'suspicious' is not 'malicious' — check confidence and provenance.\n");
     printf("  - Valid signature does not imply safe (BYOVD).\n");
     printf("  - PE checks are on-disk only; 'consistent with' != 'is' manual-mapped.\n");
-    printf("  - Until HMAC pin verification is configured, --update-blocklist trusts source over TLS.\n");
-    printf("    Do not run --update-blocklist on a network you do not trust.\n");
+    printf("  - Revocation is not checked online (WTD_REVOKE_NONE); known-abused certs come from the blocklist.\n");
 }
 
 static std::string ToLowerStrMain(std::string s){ for(char& c:s) c=(char)std::tolower((unsigned char)c); return s; }
@@ -369,6 +365,8 @@ int main(int argc, char* argv[]) {
             }
             fprintf(stdout, "Note: handles do not prove intent — a process opening \\Device\\Capcom proves handle, not malice.\n");
         }
+        // Scan failures (3) and "no device handles" (4) always pass through unchanged.
+        if(maxExit>=3) return maxExit;
         if(legacyExitCodes){
             if(maxExit==2) return 2;
             if(maxExit==1) return 1;
@@ -387,7 +385,7 @@ int main(int argc, char* argv[]) {
         bl = Blocklist();
     } else {
         if (bl.isSample()) {
-            fprintf(stderr, "Note: bundled blocklist is a SAMPLE (version %s, snapshot %s) — run drvscan --update-blocklist before relying on detection. Without it, 'clean' may be a false negative.\n", bl.version().c_str(), bl.snapshotDate().c_str());
+            fprintf(stderr, "Note: bundled blocklist is a SAMPLE with placeholder hashes (version %s, snapshot %s) — hash_blocklist 'clean' is not meaningful until you supply a real blocklist (--blocklist <path>, see docs/UPDATE.md).\n", bl.version().c_str(), bl.snapshotDate().c_str());
         }
         if (bl.empty()) {
             fprintf(stderr, "Warning: blocklist empty (version=%s) — run --update-blocklist to populate.\n", bl.version().c_str());

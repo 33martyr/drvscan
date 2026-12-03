@@ -1,33 +1,34 @@
-# Update pin — release-coupled hash pin
+# Blocklist updates
 
-`drvscan --update-blocklist` fetches `https://www.loldrivers.io/api/drivers.json` (fallback: GitHub raw), validates that the body contains `sha256`, then verifies the body against the pinned hash in `data/blocklist.sha256` before atomically installing it.
+## Status in 0.4.0: not functional
 
-## Mechanism: release-coupled hash pin
+`drvscan --update-blocklist` exists and **fails safely**. It never overwrites the current blocklist with something it could not verify. In this release, however, it cannot install a real blocklist, for three reasons found while testing on 2026-12-03:
 
-- `data/blocklist.sha256` contains a single 64-hex SHA-256 (lowercase) of the **full** `data/blocklist.json` that shipped with **this binary's release**. It is updated in the same commit as `data/blocklist.json`.
-- On update, the tool computes `SHA-256(downloaded_body)` and compares to the pin that shipped **with this binary** (exe-relative `data/blocklist.sha256`). If mismatch → refuse to install, keep old blocklist, exit 1, explain to re-pin.
-- If the pin file is missing or contains placeholder/empty, the tool warns and proceeds without verification (sample/dev mode) — TLS still validates the source, but no downgrade attack is prevented.
+1. **Feed format is not converted.** The updater downloads `https://www.loldrivers.io/api/drivers.json` (fallback: a GitHub raw mirror) and, if accepted, writes the body to `blocklist.json` **as-is**. The loldrivers.io feed has its own schema (hashes nested per sample, with upper-case keys such as `SHA256`), not drvscan's `{schema_version, drivers[{sha256, filename, category, source}]}` schema. A raw feed would therefore not load as a drvscan blocklist.
+2. **The shape check is case-sensitive.** The pre-install check looks for the literal text `sha256` in the body. A real run against the live feed was rejected with `response did not look like a driver blocklist (no sha256 field)`.
+3. **The pin cannot match a download.** `data/blocklist.sha256` holds the SHA-256 of the **bundled** `data/blocklist.json`. The updater compares the downloaded body against that pin, so any feed that differs from the bundled file is rejected as a mismatch.
 
-## Rotation (also fixes the chicken-and-egg)
+There is also a dependency on the current directory. The build copies `data/` next to the executable but not `blocklist.sha256`, and the pin is looked up next to the blocklist, then next to the executable, then in `.\data\`. When run from a directory where no pin is found, the pin check is skipped with a warning (TLS-only mode).
 
-Chicken-and-egg: the download is verified against a pin committed **before** the next snapshot exists. Rotation is therefore commit-coupled:
+## What it does correctly
 
-1. Obtain new snapshot (manual or via `tools/import-ms-blocklist.py`).
-2. Compute its SHA-256: `python -c "import hashlib; print(hashlib.sha256(open('data/blocklist.json','rb').read()).hexdigest())"`.
-3. Write that hex to `data/blocklist.sha256` (same commit).
-4. Bump `version`/`snapshot_date` in `data/blocklist.json` and commit.
-5. CI's `test_update_pin` verifies pin == hash-of-file; if you forget rotation, CI fails.
+- HTTPS only (`WinHTTP` with `WINHTTP_FLAG_SECURE`), with 5 s connect/send and 15 s receive timeouts.
+- Writes to `blocklist.json.tmp` first, then installs with an atomic `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+- On every failure path (network, shape, pin, file I/O) it exits `1` and leaves the existing blocklist untouched.
 
-Day-2 hit: if you run `--update-blocklist` on a stale binary whose pin is older than the live snapshot, verification will fail until you update the binary — this is intentional (prevents rollback/downgrade).
+## Planned fix
 
-## Failure modes
+1. Parse the loldrivers.io JSON and convert each `KnownVulnerableSamples[].SHA256` into a drvscan `drivers[]` entry, keeping `filename`, `category` and `source: "loldrivers.io"`.
+2. Validate the **converted** document by loading it through `Blocklist::LoadFromJson` before installing.
+3. Replace the "pin equals the bundled file" scheme with one that can verify a new snapshot. Options are a signed manifest, or a pin published per snapshot by the project rather than per binary.
+4. Copy `blocklist.sha256` next to the executable at build time, the same way the other `data/` files are copied.
 
-- Network down → exit 1, old kept, message `No network — existing blocklist not modified`.
-- Shape check fail (no `sha256`) → exit 1, old kept.
-- Pin mismatch → exit 1, old kept, message points here.
-- File I/O fail → exit 1, old kept.
-- Success → exit 0, atomic `MoveFileExW`.
+## Using real data today
 
-## Until the first real snapshot ships
+Point the scanner at a file in drvscan's schema that contains real **file** SHA-256 hashes:
 
-`data/blocklist.sha256` is placeholder and `data/blocklist.json` is `is_sample:true`. Update proceeds without pin verification (with warning) and README says so.
+```powershell
+drvscan --blocklist C:\path\to\my-blocklist.json
+```
+
+`tools/import-ms-blocklist.py` merges 64-hex `Hash` attributes from Microsoft's recommended driver block rules XML into `data/blocklist.json`. Note that WDAC hash rules are typically **Authenticode** hashes, not flat-file SHA-256, so imported entries may not match what `hash_blocklist` computes. Verify before relying on them.

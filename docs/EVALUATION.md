@@ -1,31 +1,47 @@
 # Evaluation
 
-## What was tested vs what wasn't
+## What is tested
 
-### Tested (51 cases, 130 assertions, /W4 /WX in Release)
+`drvscan_tests` has **86 test cases / 200 assertions** (doctest), all passing on 0.4.0. Release builds use `/W4 /permissive-` with warnings as errors.
 
-- SHA-256 known vectors + file round-trip.
-- PE `SizeOfImage` x86/x64 + malformed headers.
-- C1 section overlap (virtual + raw), C2 escape, C3 entry point (import/export-aware `has_driver_entry`), C4 alignment, C5 checksum (signed vs unsigned mismatch), C6 timestamp (Microsoft high-bit vs third-party), C7 section names (GFIDS/.gfids allowlist, suffixes).
-- `MapVerifyHr` taxonomy: `Valid/Unsigned/Modified/Revoked/Expired/UntrustedRoot/Unverifiable` table-driven.
-- `IsMicrosoftSigned()` via thumbprint pin, not subject string; staleness fixture; revoked-thumbprint dual coverage (`WinVerifyTrust` Valid but blocklist Suspicious).
-- Path policy matrix including `ProgramFilesSignedClean` (`CheckDriverPathWithSig`).
-- Blocklist versioned load (`schema_version:0.2.0`, `is_sample:true`, snapshot `2026.10.20`), `sources`.
-- JSON round-trip (structured `fields`, `tool_version`/`blocklist_schema_version`, redact).
-- Risk engine: `Valid+hash→Suspicious`, `cert-only→Medium`, `path-only→Low`.
-- `±0x1000` size tolerance + truncation (`Suspicious/High`).
+- SHA-256 known vectors and file round-trip.
+- PE `SizeOfImage` for x86/x64, plus malformed headers.
+- Structural checks on synthetic PEs:
+  - **C1** section overlap (virtual and raw)
+  - **C2** sections escaping the image
+  - **C3** entry point, with import/export-aware `has_driver_entry`; DLLs with EP = 0 are skipped
+  - **C4** alignment
+  - **C5** checksum, signed vs unsigned mismatch
+  - **C6** timestamp plausibility window and the reproducible-build case
+  - **C7** section-name characteristics
+- `MapVerifyHr` taxonomy (`Valid/Unsigned/Modified/Revoked/Expired/UntrustedRoot/Unverifiable`), table-driven.
+- `IsMicrosoftSigned()` via the thumbprint pin rather than the subject string, a staleness fixture, and the case of a `Valid` signature combined with a blocklisted thumbprint.
+- Path policy matrix, including signed drivers under `Program Files` (`CheckDriverPathWithSig`).
+- Versioned blocklist loading (`schema_version`, `is_sample`, snapshot, `sources`).
+- JSON round-trip (structured `fields`, `tool_version` / `blocklist_schema_version`, path redaction).
+- Risk engine rules: `Valid` signature + hash hit → `Suspicious`, cert-only → `Medium`, path-only → `Low`.
+- `ImageSize` `±0x1000` tolerance vs truncation (`Suspicious/High`).
+- Device-map resolution and handle filtering for `--pid`.
 
-### Not tested
+## What is not tested
 
-- Real driver binaries (fixtures are byte arrays only).
-- Network `--update-blocklist` live fetch (validated via `VerifyBlocklistPin` unit, not integration).
-- `NtQuerySystemInformation` hiding / DKOM — requires kernel harness.
+- Real vulnerable driver binaries: fixtures are synthetic byte arrays, and the bundled blocklist contains placeholder hashes.
+- Live `--update-blocklist`: not functional in 0.4.0, see [`UPDATE.md`](UPDATE.md).
+- DKOM or `NtQuerySystemInformation` hiding, which would need a kernel test harness.
 - Performance at 500+ drivers.
 
-## Current live distribution (stock Win10 box, 153 drivers)
+## Live result on a reference machine
 
-Post-fixes (#5/#12/C5/C6): clean≈82, warn≈71 with verbose off? Actually with `--verbose` off, Clean evidence hidden by default; Warn count is structural info. After #12, `Program Files` signed drivers are Clean, so warn pool shrinks vs 71→~40. Suspicious 0 on clean box is expected; `exit 0` (or `1` without `--strict` if warns remain). Use `--strict` for CI that wants `Warn→2`.
+Windows 10 22H2, non-elevated, run on 2026-12-03 with `drvscan --redact-paths`:
 
-## Weighted structural scoring
+| Drivers | clean | warn | suspicious | unmapped | exit |
+|---:|---:|---:|---:|---:|---:|
+| 164 | 163 | 1 | 0 | 0 | 1 |
 
-Spec item #6 (weighted count: critical=3, suspicious=2, warn=1, threshold 5/3) is not shipped — risk engine remains `any Suspicious→Suspicious`. Documented here for future `extra A` (P1). Current structural checks each emit independent `Evidence`; the evaluator correlates them rather than counting.
+The single `warn` is a third-party anti-cheat driver with an empty section name (C7, informational). Without elevation, the `\Driver\` directory is not scanned (Section 2 says so explicitly), and `\Device\` returned 318 objects.
+
+Use `--strict` in CI if every `warn` should fail the job (exit `2`).
+
+## Not implemented: weighted scoring
+
+A weighted score (for example critical = 3, suspicious = 2, warn = 1 against a threshold) was considered but not shipped. The engine stays rule-based: any `Suspicious` evidence makes the driver `Suspicious`, and confidence depends on which checks fired and whether they corroborate each other (see `src/risk.cpp`).
