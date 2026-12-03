@@ -1,0 +1,10 @@
+# Build output (CMake / Visual Studio)
+build/
+dist/
+out/
+.vs/
+*.user
+
+# Local tooling / scratch
+.kilo/
+out.txt
