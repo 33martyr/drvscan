@@ -32,7 +32,8 @@ TEST_CASE("Blocklist load versioned") {
 
 TEST_CASE("Blocklist file load") {
     std::string err;
-    std::wstring path = L"C:\\Users\\007\\drvscan\\data\\blocklist.json";
+    const std::string src = DRVSCAN_SOURCE_DIR "/data/blocklist.json";
+    std::wstring path(src.begin(), src.end()); // source path is ASCII in practice
     Blocklist bl = Blocklist::Load(path, err);
     CHECK(err.empty());
     CHECK(bl.version() == "2026.10.20");

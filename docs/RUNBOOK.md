@@ -2,7 +2,7 @@
 
 ## One-driver Suspicious (e.g. Capcom.sys hash hit)
 
-1. Verify `provenance` source + `blocklist_version`. If `blocklist_is_sample` is `true`, the hit came from placeholder data: confirm it against a real blocklist (see `docs/UPDATE.md`).
+1. Verify `provenance` source + `blocklist_version`. If `blocklist_is_sample` is `true`, the hit came from placeholder data: run `drvscan --update-blocklist` and scan again.
 2. Re-run with `--json --redact-paths` and capture `fields` (`observed`/`expected`).
 3. Check `authenticode` vs `cert_blocklist`: `Valid` + `hash_blocklist:Suspicious` is BYOVD — valid signature does not imply safe.
 4. Action: unload/remove driver, update vendor, block hash via WDAC.
@@ -33,4 +33,4 @@ Preserve JSON with `--redact-paths` if sharing, isolate host, collect `drvscan -
 
 ## Updating
 
-`--update-blocklist` is not functional in 0.4.0; it fails safely and leaves the current list untouched. See `docs/UPDATE.md` for the status and for using `--blocklist <path>` with your own data.
+Run `drvscan --update-blocklist` before a triage session to install the current loldrivers.io list. On failure it exits `1` and keeps the existing list. See `docs/UPDATE.md`.

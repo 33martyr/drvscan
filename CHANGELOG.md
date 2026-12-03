@@ -2,6 +2,21 @@
 
 Newest first. The current release is **0.4.0** (`drvscan --version`). Entries labelled **1.1.x** are older development milestones from before the project switched to 0.x version numbers; they are listed last.
 
+## Unreleased — 2026-12-03
+
+**Fixed: `--update-blocklist` now installs a real blocklist**
+- It now converts the loldrivers.io feed (`KnownVulnerableSamples[].SHA256`, category, tags) into drvscan's schema. The live run installed 2221 unique hashes.
+- The converted list is validated with the scanner's own loader, with a minimum of 100 hashes.
+- The broken SHA-256 "pin" is removed: it was the hash of the bundled sample, so no download could ever match.
+- The GitHub fallback URL is fixed (`magicsword-io/LOLDrivers`).
+- A failed or partial HTTP read is now an error instead of a silently truncated body.
+- New `tests/test_update.cpp`. The suite is now 89 cases / 226 assertions.
+
+**Fixed: other**
+- `--pid`: scan failures (exit 3) and "no device handles" (exit 4) are no longer turned into `0` by `--strict` or `--legacy-exit-codes`.
+- `tests/test_blocklist.cpp` no longer hardcodes a machine-specific path; it uses `DRVSCAN_SOURCE_DIR`.
+- Help text, docs and messages now match the code. `docs/UPDATE.md` was rewritten; LIMITATIONS, EVALUATION, RUNBOOK and THREAT_MODEL were corrected.
+
 ## 0.4.0 — 2026-10-21
 
 **New: object-manager scan and system context**
@@ -34,4 +49,4 @@ Newest first. The current release is **0.4.0** (`drvscan --version`). Entries la
 - `IsMicrosoftSigned()` uses a thumbprint pin (`data/microsoft_roots.json`) instead of the subject string, with a refresh tool and a staleness test.
 - Release builds use `/W4 /WX`; `install()` targets added.
 - Table hides `Clean` evidence by default (`--verbose` shows it) and dedupes `next_step`. Added `--redact-paths`. JSON gains `fields`, `tool_version`, `blocklist_schema_version` and `is_sample`.
-- Update path compares the download against `data/blocklist.sha256` (see `docs/UPDATE.md` for why this does not work as intended yet).
+- Update path compared the download against `data/blocklist.sha256`. This could never match a new feed and was removed in the Unreleased entry above.
