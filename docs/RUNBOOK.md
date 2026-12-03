@@ -2,7 +2,7 @@
 
 ## One-driver Suspicious (e.g. Capcom.sys hash hit)
 
-1. Verify `provenance` source + `blocklist_version`; run `drvscan --update-blocklist` if `is_sample`.
+1. Verify `provenance` source + `blocklist_version`. If `blocklist_is_sample` is `true`, the hit came from placeholder data: confirm it against a real blocklist (see `docs/UPDATE.md`).
 2. Re-run with `--json --redact-paths` and capture `fields` (`observed`/`expected`).
 3. Check `authenticode` vs `cert_blocklist`: `Valid` + `hash_blocklist:Suspicious` is BYOVD — valid signature does not imply safe.
 4. Action: unload/remove driver, update vendor, block hash via WDAC.
@@ -12,10 +12,10 @@
 - `Suspicious/Medium` on signed driver → tamper indicator. Remove or reinstall from vendor; do not run.
 - `Warn/Medium` on unsigned → less conclusive; verify file integrity.
 
-## Timestamp high-bit
+## Timestamp
 
-- Microsoft-signed + high-bit → reproducible-build hash (expected, informational).
-- Third-party + high-bit future → may hide future date; verify with PE tool.
+- `TimeDateStamp` is 0 → `Warn/Low`: the timestamp was stripped. Check whether that is expected for the vendor's toolchain.
+- Outside `2000-01-01 … now+30d` → reported `Clean` as a reproducible-build (`/Brepro`) hash, common for inbox drivers. No action.
 
 ## Path
 
@@ -33,4 +33,4 @@ Preserve JSON with `--redact-paths` if sharing, isolate host, collect `drvscan -
 
 ## Updating
 
-See `docs/UPDATE.md`. Until `data/blocklist.sha256` is real, do not run update on untrusted network.
+`--update-blocklist` is not functional in 0.4.0; it fails safely and leaves the current list untouched. See `docs/UPDATE.md` for the status and for using `--blocklist <path>` with your own data.

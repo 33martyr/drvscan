@@ -3,7 +3,7 @@
   "version": "2026.10.20",
   "snapshot_date": "2026-10-20",
   "is_sample": true,
-  "_sample_note": "Sample blocklist for offline testing. Run drvscan --update-blocklist to fetch the full snapshot before relying on detection. See README.",
+  "_sample_note": "Sample blocklist with PLACEHOLDER hashes, used to exercise the schema, loader and tests. It does not match real drivers. Supply a real blocklist with --blocklist <path>; see docs/UPDATE.md.",
   "sources": ["loldrivers.io", "microsoft:DriverSiPolicy", "microsoft:CertificateThumbprint"],
   "drivers": [
     {"sha256": "e1b3e42d0945f0c7b4e5e6b6c0c9b9d6c0e5b4b3b2b1b0b9b8b7b6b5b4b3b2b1b0", "filename": "capcom.sys", "category": "vulnerable", "source": "loldrivers.io"},
