@@ -192,13 +192,23 @@ PeStructure ParsePeStructure(const std::vector<uint8_t>& bytes) {
     uint32_t sizeOfOpt = fh->SizeOfOptionalHeader;
     bool is64 = false;
 
+    // The optional header may be cut short by the end of the file. Parse a zero-padded copy so
+    // fields past the end read as 0 instead of reading outside the buffer.
+    IMAGE_OPTIONAL_HEADER64 opt64Copy{};
+    IMAGE_OPTIONAL_HEADER32 opt32Copy{};
+    {
+        const size_t avail = bytes.size() - (size_t)(optBase - bytes.data());
+        memcpy(&opt64Copy, optBase, std::min(avail, sizeof(opt64Copy)));
+        memcpy(&opt32Copy, optBase, std::min(avail, sizeof(opt32Copy)));
+    }
+
     if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
         is64 = true;
         if (optBase + sizeof(IMAGE_OPTIONAL_HEADER64) > bytes.data() + bytes.size()) {
             // Optional header truncated — still try to read what we can
             if (optBase + 0x40 + 4 > bytes.data() + bytes.size()) { ps.validity = PeValidity::MalformedHeader; return ps; }
         }
-        auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER64*>(optBase);
+        const auto* opt = &opt64Copy;
         aep = opt->AddressOfEntryPoint;
         sizeOfImage = opt->SizeOfImage;
         sizeOfHeaders = opt->SizeOfHeaders;
@@ -213,7 +223,7 @@ PeStructure ParsePeStructure(const std::vector<uint8_t>& bytes) {
         if (optBase + sizeof(IMAGE_OPTIONAL_HEADER32) > bytes.data() + bytes.size()) {
             if (optBase + 0x40 + 4 > bytes.data() + bytes.size()) { ps.validity = PeValidity::MalformedHeader; return ps; }
         }
-        auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER32*>(optBase);
+        const auto* opt = &opt32Copy;
         aep = opt->AddressOfEntryPoint;
         sizeOfImage = opt->SizeOfImage;
         sizeOfHeaders = opt->SizeOfHeaders;
@@ -312,13 +322,13 @@ PeStructure ParsePeStructure(const std::vector<uint8_t>& bytes) {
     try {
         uint32_t expRVA = 0, expSize = 0;
         if (is64) {
-            auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER64*>(optBase);
+            const auto* opt = &opt64Copy;
             if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
                 expRVA = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
                 expSize = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
             }
         } else {
-            auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER32*>(optBase);
+            const auto* opt = &opt32Copy;
             if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
                 expRVA = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
                 expSize = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
@@ -349,10 +359,10 @@ PeStructure ParsePeStructure(const std::vector<uint8_t>& bytes) {
         try {
             uint32_t impRVA = 0;
             if (is64) {
-                auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER64*>(optBase);
+                const auto* opt = &opt64Copy;
                 if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT) impRVA = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
             } else {
-                auto* opt = reinterpret_cast<const IMAGE_OPTIONAL_HEADER32*>(optBase);
+                const auto* opt = &opt32Copy;
                 if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT) impRVA = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
             }
             if (impRVA != 0) {

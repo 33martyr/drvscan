@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "pe.h"
+#include "temp_file.h"
 #include <windows.h>
 #include <vector>
 
@@ -57,22 +58,32 @@ TEST_CASE("PE bad magic") {
 
 TEST_CASE("PE file round-trip") {
     auto buf = MakeMinimalPe(true, 0x7777);
-    const char* path = "C:\\Users\\007\\drvscan\\build\\test_pe_tmp.sys";
+    const std::wstring path = TempFilePath(L"pe.sys");
     {
-        FILE* f = fopen(path, "wb");
+        FILE* f = _wfopen(path.c_str(), L"wb");
         REQUIRE(f != nullptr);
         fwrite(buf.data(), 1, buf.size(), f);
         fclose(f);
     }
-    std::wstring wpath;
-    {
-        int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
-        wpath.assign(n-1, 0);
-        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath.data(), n);
-    }
     PeInfo pi{};
     std::string err;
-    CHECK(TryGetPeSizeOfImage(wpath, pi, err));
+    CHECK(TryGetPeSizeOfImage(path, pi, err));
     CHECK(pi.sizeOfImage == 0x7777);
-    DeleteFileA(path);
+    DeleteFileW(path.c_str());
+}
+
+TEST_CASE("Optional header cut off before the data directories is parsed without reading past the buffer") {
+    for (bool is64 : {true, false}) {
+        auto buf = MakeMinimalPe(is64, 0x3000);
+        const size_t opt = 0x80 + sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER);
+        // Keep up to and including CheckSum; NumberOfRvaAndSizes and DataDirectory are missing.
+        std::vector<uint8_t> cut(buf.begin(), buf.begin() + opt + 0x44);
+        reinterpret_cast<IMAGE_FILE_HEADER*>(cut.data() + 0x84)->NumberOfSections = 0;
+        cut.shrink_to_fit();
+        auto ps = ParsePeStructure(cut);
+        CHECK(ps.is64 == is64);
+        CHECK(ps.size_of_image == 0x3000);
+        CHECK_FALSE(ps.has_imports);
+        CHECK_FALSE(ps.has_exports);
+    }
 }

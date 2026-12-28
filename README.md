@@ -158,7 +158,7 @@ These exit codes let drvscan act as a gate in scripts or CI, for example in gold
 
 ## Testing
 
-89 doctest cases (226 assertions) cover the pure logic without needing a live kernel:
+91 doctest cases (240 assertions) cover the pure logic without needing a live kernel:
 
 - SHA-256 test vectors
 - synthetic PE images for each structural check C1–C7

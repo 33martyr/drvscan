@@ -2,7 +2,7 @@
 
 ## What is tested
 
-`drvscan_tests` has **89 test cases / 226 assertions** (doctest), all passing. Release builds use `/W4 /permissive-` with warnings as errors.
+`drvscan_tests` has **91 test cases / 240 assertions** (doctest), all passing. Release builds use `/W4 /permissive-` with warnings as errors.
 
 - SHA-256 known vectors and file round-trip.
 - PE `SizeOfImage` for x86/x64, plus malformed headers.

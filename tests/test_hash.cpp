@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <doctest/doctest.h>
 #include "hash.h"
+#include "temp_file.h"
 #include <string>
 
 using namespace drvscan;
@@ -18,25 +19,38 @@ TEST_CASE("Sha256Bytes known vectors") {
 
 TEST_CASE("Sha256File round-trip via bytes") {
     // Create temp file and hash
-    const char* tmp = "C:\\Users\\007\\drvscan\\build\\test_hash_tmp.bin";
+    const std::wstring tmp = TempFilePath(L"hash.bin");
     const uint8_t data[] = {'d','r','v','s','c','a','n'};
     {
-        FILE* f = fopen(tmp, "wb");
+        FILE* f = _wfopen(tmp.c_str(), L"wb");
         REQUIRE(f != nullptr);
         fwrite(data, 1, sizeof(data), f);
         fclose(f);
     }
     std::string err;
-    std::wstring wtmp;
-    {
-        int n = MultiByteToWideChar(CP_UTF8, 0, tmp, -1, nullptr, 0);
-        wtmp.assign(n-1, 0);
-        MultiByteToWideChar(CP_UTF8, 0, tmp, -1, wtmp.data(), n);
-    }
-    std::string hex = Sha256File(wtmp, err);
+    std::string hex = Sha256File(tmp, err);
     CHECK(err.empty());
     CHECK(hex == Sha256Bytes(data, sizeof(data)));
-    DeleteFileA(tmp);
+    DeleteFileW(tmp.c_str());
+}
+
+TEST_CASE("Sha256File reports read errors instead of hashing partial data") {
+    const std::wstring tmp = TempFilePath(L"locked.bin");
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    DWORD written = 0;
+    REQUIRE(WriteFile(h, "drvscan", 7, &written, nullptr));
+    // A byte-range lock lets the file open but makes ReadFile fail with ERROR_LOCK_VIOLATION.
+    REQUIRE(LockFile(h, 0, 0, 7, 0));
+    HANDLE reader = CreateFileW(tmp.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(reader != INVALID_HANDLE_VALUE);
+    std::string err;
+    CHECK(Sha256Handle(reader, err).empty());
+    CHECK(err.find("ReadFile failed") != std::string::npos);
+    CloseHandle(reader);
+    CloseHandle(h);
 }
 
 TEST_CASE("ToLowerHex") {

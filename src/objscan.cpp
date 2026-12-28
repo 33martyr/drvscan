@@ -38,66 +38,36 @@ std::vector<std::string> EnumerateObjectDirectory(const std::wstring& path, std:
          outErr=std::string("NtOpenDirectoryObject 0x")+hex+" (run as Administrator for \\Driver\\)";
          return names;
      }
+    struct OBJECT_DIRECTORY_INFORMATION { UNICODE_STRING Name; UNICODE_STRING TypeName; };
+    constexpr uint32_t kMoreEntries=0x00000105u, kNoMoreEntries=0x8000001Au;
+    constexpr uint32_t kInfoLengthMismatch=0xC0000004u, kBufferTooSmall=0xC0000023u;
     ULONG ctx=0; ULONG retLen=0;
     std::vector<uint8_t> buf(64*1024);
     bool first=true;
     while(true){
-        NTSTATUS qst=pQuery(hDir, buf.data(), (ULONG)buf.size(), FALSE, first?1:0, &ctx, &retLen);
+        const uint32_t qst=(uint32_t)pQuery(hDir, buf.data(), (ULONG)buf.size(), FALSE, first?1:0, &ctx, &retLen);
+        if((qst==kInfoLengthMismatch || qst==kBufferTooSmall) && buf.size()<16*1024*1024){ buf.resize(buf.size()*2); continue; }
         first=false;
-        if(qst!=0 && qst!=0x80000006){ // STATUS_NO_MORE_ENTRIES
-            if((uint32_t)qst==0xC0000004u){ buf.resize(buf.size()*2); continue; }
+        if(qst==kNoMoreEntries) break;
+        // STATUS_MORE_ENTRIES means "this batch is valid, call again", not failure.
+        if(qst!=0 && qst!=kMoreEntries){
+            char hex[16]={0}; sprintf_s(hex,sizeof(hex),"%08X",qst);
+            outErr=std::string("NtQueryDirectoryObject 0x")+hex;
             break;
         }
-        struct OBJECT_DIRECTORY_INFORMATION { UNICODE_STRING Name; UNICODE_STRING TypeName; };
-        // Walk entries until null name
-        size_t offset=0;
-        while(true){
-            auto* entry=(OBJECT_DIRECTORY_INFORMATION*)(buf.data()+offset);
-            if(entry->Name.Length==0) break;
-            int n=WideCharToMultiByte(CP_UTF8,0,entry->Name.Buffer, entry->Name.Length/2, nullptr,0,nullptr,nullptr);
-            std::string s(n,0); WideCharToMultiByte(CP_UTF8,0,entry->Name.Buffer, entry->Name.Length/2, s.data(),n,nullptr,nullptr);
-            names.push_back(s);
-            // Entry size is aligned; advance by struct size + name storage approximation
-            // More robust: use retLen to bound, but empirical: entries are contiguous with alignment
-            // Fallback: break after one batch and rely on ctx
-            // NtQueryDirectoryObject returns one batch per call; break inner and loop outer
-            break;
+        // The buffer starts with an array of fixed-size entries, ended by an all-zero one; the strings follow it.
+        size_t batch=0;
+        for(size_t off=0; off+sizeof(OBJECT_DIRECTORY_INFORMATION)<=buf.size(); off+=sizeof(OBJECT_DIRECTORY_INFORMATION)){
+            auto* e=(const OBJECT_DIRECTORY_INFORMATION*)(buf.data()+off);
+            if(e->Name.Length==0 || !e->Name.Buffer) break;
+            const int len=e->Name.Length/2;
+            const int n=WideCharToMultiByte(CP_UTF8,0,e->Name.Buffer,len,nullptr,0,nullptr,nullptr);
+            if(n<=0) break;
+            std::string name(n,0); WideCharToMultiByte(CP_UTF8,0,e->Name.Buffer,len,name.data(),n,nullptr,nullptr);
+            names.push_back(std::move(name));
+            ++batch;
         }
-        // Actually enumerate properly: buf contains multiple entries; parse by scanning
-        // Use OBJECT_DIRECTORY_INFORMATION stride: sizeof struct is variable due to UNICODE_STRING buffers not inline
-        // The buffers follow; simpler: trust single entry per call and rely on ctx continuation
-        // But some Windows versions return multiple entries per call in the buffer.
-        // We handle multiple by re-parsing with offset calculation using alignment to 8
-        // Reset and re-parse with proper stride
-        size_t off2=0;
-        std::vector<std::string> batch;
-        while(off2 + sizeof(OBJECT_DIRECTORY_INFORMATION) <= buf.size()){
-            auto* e=(OBJECT_DIRECTORY_INFORMATION*)(buf.data()+off2);
-            if(e->Name.Length==0) break;
-            int n2=WideCharToMultiByte(CP_UTF8,0,e->Name.Buffer, e->Name.Length/2, nullptr,0,nullptr,nullptr);
-            if(n2<=0) break;
-            // Validate TypeName length sanity
-            if(e->TypeName.Length>256) break;
-            // If we already pushed this name in single-entry mode, skip duplicate push
-            // Instead collect batch
-            std::string s2(n2,0); WideCharToMultiByte(CP_UTF8,0,e->Name.Buffer, e->Name.Length/2, s2.data(),n2,nullptr,nullptr);
-            // Check if this is a duplicate of what we already added in outer single-push
-            // We'll just dedup later
-            batch.push_back(s2);
-            // Advance: align to pointer size (8 on x64)
-            size_t entrySize = sizeof(OBJECT_DIRECTORY_INFORMATION);
-            // Align
-            off2 = (off2 + entrySize + 7) & ~7ULL;
-            if(off2 >= buf.size()) break;
-            if(batch.size()>10000) break;
-        }
-        if(batch.size()>1){
-            // Replace single push with full batch (dedup later)
-            if(!names.empty()) names.pop_back();
-            for(auto& b: batch) names.push_back(b);
-        }
-        if(qst!=0) break;
-        if(ctx==0) break;
+        if(qst==0 || batch==0) break; // STATUS_SUCCESS: everything was returned
     }
     if(pClose) pClose(hDir); else CloseHandle(hDir);
     // Deduplicate and sort for stability

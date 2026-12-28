@@ -2,6 +2,15 @@
 
 Newest first. The current release is **0.4.0** (`drvscan --version`). Entries labelled **1.1.x** are older development milestones from before the project switched to 0.x version numbers; they are listed last.
 
+## Unreleased — 2026-12-28
+
+**Fixed**
+- `Sha256File` returns an error when a read fails. It used to return the hash of whatever had been read so far.
+- PE parser: an optional header cut off by the end of the file no longer causes a read past the buffer.
+- Object-manager scan: `STATUS_MORE_ENTRIES` is treated as "more to come". Directories larger than one 64 KB batch used to be dropped.
+- `--pid`: on-disk drivers are looked up in the real Windows directory instead of a hardcoded `C:\Windows`.
+- Tests write to the user's temp directory instead of a hardcoded `C:\Users\007\...`, so they pass on any machine. The suite is now 91 cases / 240 assertions.
+
 ## Unreleased — 2026-12-03
 
 **Fixed: `--update-blocklist` now installs a real blocklist**

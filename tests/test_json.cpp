@@ -4,6 +4,7 @@
 #include "blocklist.h"
 #include "output.h"
 #include "risk.h"
+#include "temp_file.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
 
@@ -35,14 +36,14 @@ TEST_CASE("JSON report round-trip") {
     auto report = risk::MakeReport(di, {e});
     std::vector<DriverReport> reports = {report};
 
-    const char* tmp = "C:\\Users\\007\\drvscan\\build\\test_json_tmp.json";
-    FILE* f = fopen(tmp, "wb");
+    const std::wstring tmp = TempFilePath(L"report.json");
+    FILE* f = _wfopen(tmp.c_str(), L"wb");
     REQUIRE(f != nullptr);
     PrintJson(reports, &bl, f);
     fclose(f);
 
     // Re-parse and validate
-    FILE* rf = fopen(tmp, "rb");
+    FILE* rf = _wfopen(tmp.c_str(), L"rb");
     REQUIRE(rf != nullptr);
     fseek(rf, 0, SEEK_END);
     long sz = ftell(rf);
@@ -50,7 +51,7 @@ TEST_CASE("JSON report round-trip") {
     std::string content(sz, 0);
     fread(content.data(), 1, sz, rf);
     fclose(rf);
-    DeleteFileA(tmp);
+    DeleteFileW(tmp.c_str());
 
     auto parsed = nlohmann::json::parse(content);
     CHECK(parsed["driver_count"] == 1);
@@ -69,10 +70,10 @@ TEST_CASE("Table output does not crash") {
     auto r = risk::MakeReport(di, {});
     std::vector<DriverReport> v = {r};
     // Should not crash; write to temp file
-    const char* tmp = "C:\\Users\\007\\drvscan\\build\\test_table_tmp.txt";
-    FILE* f = fopen(tmp, "wb");
+    const std::wstring tmp = TempFilePath(L"table.txt");
+    FILE* f = _wfopen(tmp.c_str(), L"wb");
     REQUIRE(f != nullptr);
     PrintTable(v, f);
     fclose(f);
-    DeleteFileA(tmp);
+    DeleteFileW(tmp.c_str());
 }

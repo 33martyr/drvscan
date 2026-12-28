@@ -238,8 +238,7 @@ int main(int argc, char* argv[]) {
                     mapped.push_back({h, it->second});
                 } else {
                     // Mapped but not in PsLoadedModuleList — on-disk if file exists, otherwise Unmapped
-                    std::string w32 = "C:\\Windows\\System32\\drivers\\" + drvFile;
-                    // Also try SystemRoot expansion for correctness on non-C installs
+                    std::string w32 = NormalizeNtPath("\\SystemRoot\\System32\\drivers\\" + drvFile);
                     bool present = IsFilePresent(w32);
                     if(!present){
                         DriverInfo di; di.fileName=drvFile; di.kernelPath=h.device_path;

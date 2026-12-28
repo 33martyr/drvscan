@@ -43,50 +43,47 @@ std::string Sha256Bytes(const uint8_t* data, size_t len) {
     return BytesToHex(hash.data(), hash.size());
 }
 
+std::string Sha256Handle(void* fileHandle, std::string& err) {
+    BCRYPT_ALG_HANDLE hAlg = nullptr;
+    BCRYPT_HASH_HANDLE hHash = nullptr;
+    if (!NT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0))) {
+        err = "BCryptOpenAlgorithmProvider failed";
+        return {};
+    }
+    if (!NT_SUCCESS(BCryptCreateHash(hAlg, &hHash, nullptr, 0, nullptr, 0, 0))) {
+        err = "BCryptCreateHash failed";
+        BCryptCloseAlgorithmProvider(hAlg, 0);
+        return {};
+    }
+    err.clear();
+    std::vector<uint8_t> buf(1 << 20);
+    for (;;) {
+        DWORD read = 0;
+        if (!ReadFile(fileHandle, buf.data(), (DWORD)buf.size(), &read, nullptr)) {
+            // Never return the hash of a partially read file: it would look like a clean blocklist miss.
+            err = "ReadFile failed: " + std::to_string(GetLastError());
+            break;
+        }
+        if (read == 0) break; // end of file
+        if (!NT_SUCCESS(BCryptHashData(hHash, buf.data(), read, 0))) { err = "BCryptHashData failed"; break; }
+    }
+    std::vector<uint8_t> hash(32);
+    if (err.empty() && !NT_SUCCESS(BCryptFinishHash(hHash, hash.data(), (ULONG)hash.size(), 0)))
+        err = "BCryptFinishHash failed";
+    BCryptDestroyHash(hHash);
+    BCryptCloseAlgorithmProvider(hAlg, 0);
+    return err.empty() ? BytesToHex(hash.data(), hash.size()) : std::string{};
+}
+
 std::string Sha256File(const std::wstring& path, std::string& err) {
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        DWORD le = GetLastError();
-        err = "CreateFileW failed: " + std::to_string(le);
+        err = "CreateFileW failed: " + std::to_string(GetLastError());
         return {};
     }
-    BCRYPT_ALG_HANDLE hAlg = nullptr;
-    BCRYPT_HASH_HANDLE hHash = nullptr;
-    NTSTATUS st = BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
-    if (!NT_SUCCESS(st)) {
-        err = "BCryptOpenAlgorithmProvider failed";
-        CloseHandle(h);
-        return {};
-    }
-    st = BCryptCreateHash(hAlg, &hHash, nullptr, 0, nullptr, 0, 0);
-    if (!NT_SUCCESS(st)) {
-        err = "BCryptCreateHash failed";
-        BCryptCloseAlgorithmProvider(hAlg, 0);
-        CloseHandle(h);
-        return {};
-    }
-    std::vector<uint8_t> buf(1 << 20);
-    DWORD read = 0;
-    while (ReadFile(h, buf.data(), (DWORD)buf.size(), &read, nullptr) && read > 0) {
-        BCryptHashData(hHash, buf.data(), read, 0);
-    }
-    DWORD le = GetLastError();
-    // ReadFile returns false on EOF with ERROR_HANDLE_EOF not set; check
-    // If we broke due to ReadFile failure (not EOF), report
-    if (read == 0) {
-        // Check if it's truly EOF: GetLastError after successful 0-byte read is often 0 or ERROR_HANDLE_EOF
-        // We'll treat as success if last ReadFile succeeded with 0 bytes
-    }
+    std::string hex = Sha256Handle(h, err);
     CloseHandle(h);
-    DWORD hashLen = 0, outLen = 0;
-    BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, (PUCHAR)&hashLen, sizeof(hashLen), &outLen, 0);
-    std::vector<uint8_t> hash(hashLen);
-    BCryptFinishHash(hHash, hash.data(), hashLen, 0);
-    BCryptDestroyHash(hHash);
-    BCryptCloseAlgorithmProvider(hAlg, 0);
-    err.clear();
-    (void)le;
-    return BytesToHex(hash.data(), hash.size());
+    return hex;
 }
 
 } // namespace drvscan
