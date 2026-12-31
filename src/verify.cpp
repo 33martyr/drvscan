@@ -14,7 +14,7 @@ SigStatus MapVerifyHr(HRESULT hr) {
     switch ((uint32_t)hr) {
         case 0: return SigStatus::Valid;
         case TRUST_E_NOSIGNATURE: return SigStatus::Unsigned;
-        case TRUST_E_BAD_DIGEST: // 0x80096010 — same value as TRUST_E_SUBJECT_FORM_UNKNOWN but spec says Modified
+        case TRUST_E_BAD_DIGEST: // 0x80096010 — digest mismatch: file changed after signing
             return SigStatus::Modified;
         case TRUST_E_COUNTER_SIGNER: return SigStatus::Modified;
         case CERT_E_REVOKED: return SigStatus::Revoked;
@@ -25,7 +25,6 @@ SigStatus MapVerifyHr(HRESULT hr) {
         default: break;
     }
     if (hr == CERT_E_CHAINING || hr == CERT_E_WRONG_USAGE) return SigStatus::UntrustedRoot;
-    if (hr == 0x80096010) return SigStatus::Unsigned; // TRUST_E_SUBJECT_FORM_UNKNOWN
     return SigStatus::Unverifiable;
 }
 
@@ -217,7 +216,6 @@ VerifyResult VerifyEmbeddedSignature(const std::wstring& filePath) {
         if (hr == TRUST_E_EXPLICIT_DISTRUST || hr == CERT_E_UNTRUSTEDROOT) res.message = "Untrusted root / explicit distrust (hr=" + HrToHex(hr) + ")";
         else if (hr == CRYPT_E_FILE_ERROR) res.message = "File error during verification (CRYPT_E_FILE_ERROR " + HrToHex(hr) + ")";
         else if (hr == CERT_E_CHAINING || hr == CERT_E_WRONG_USAGE) res.message = "Certificate chaining/usage error (hr=" + HrToHex(hr) + ")";
-        else if (hr == 0x80096010) res.message = "Subject form unknown — likely unsigned (hr=" + HrToHex(hr) + ")";
     }
 
     // Collect cert thumbprints for blocklist correlation (even on failure, if a cert chain exists)
